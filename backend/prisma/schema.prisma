@@ -1,0 +1,789 @@
+
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+
+enum Role {
+  SUPER_ADMIN
+  HR_ADMIN
+  EMPLOYEE
+}
+
+enum Language {
+  EN
+  KH
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  INACTIVE
+  TERMINATED
+}
+
+enum SessionType {
+  MORNING
+  AFTERNOON
+}
+
+enum OvertimeSession {
+  MORNING
+  AFTERNOON
+  MANUAL
+}
+
+enum ScannerStatus {
+  ACTIVE
+  DISABLED
+  LOST
+}
+
+enum CredentialStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum EventType {
+  CHECK_IN
+  CHECK_OUT
+}
+
+enum EventResult {
+  ACCEPTED
+  REJECTED
+}
+
+// Attendance status codes: P, A, L, E, H, OT, LV, HD, I
+enum AttendanceStatus {
+  PRESENT          // P
+  ABSENT           // A
+  LATE             // L
+  EARLY_CHECKOUT   // E
+  HALF_DAY         // H
+  OVERTIME         // OT
+  APPROVED_LEAVE   // LV
+  HOLIDAY          // HD
+  INCOMPLETE       // I
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum OvertimeStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum OvertimeSource {
+  AUTO
+  MANUAL
+}
+
+enum DeductionMode {
+  PER_MINUTE
+  PER_HOUR
+  FIXED
+}
+
+enum AbsenceMode {
+  PER_DAY
+  FIXED
+}
+
+enum PayrollStatus {
+  DRAFT
+  CALCULATED
+  APPROVED
+  PAID
+}
+
+enum DeductionType {
+  ADVANCE
+  LOAN
+  PENALTY
+  OTHER
+}
+
+enum NotificationType {
+  ATTENDANCE
+  LEAVE
+  PAYROLL
+  OVERTIME
+  SYSTEM
+}
+
+// ---------------------------------------------------------------------
+// 1. ACCESS & ORGANIZATION
+// ---------------------------------------------------------------------
+
+model User {
+  id           Int       @id @default(autoincrement())
+  uuid         String    @unique @default(uuid()) @db.Char(36)
+  username     String    @unique @db.VarChar(50)
+  email        String?   @unique @db.VarChar(150)
+  passwordHash String    @db.VarChar(255)
+  role         Role      @default(EMPLOYEE)
+  isActive     Boolean   @default(true)
+  language     Language  @default(EN)
+  fcmToken     String?   @db.VarChar(255)
+  lastLoginAt  DateTime?
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById Int?
+  updatedById Int?
+  deletedAt   DateTime?
+  deletedById Int?
+
+  employee            Employee?
+  notifications       Notification[]
+  auditLogs           AuditLog[]
+  enrolledFingerprints FingerprintCredential[] @relation("FingerprintEnrolledBy")
+  reviewedLeaves      LeaveRequest[]           @relation("LeaveReviewedBy")
+  approvedOvertimes   Overtime[]               @relation("OvertimeApprovedBy")
+  generatedPayrolls   Payroll[]                @relation("PayrollGeneratedBy")
+  approvedPayrolls    Payroll[]                @relation("PayrollApprovedBy")
+
+  @@index([role])
+}
+
+model Department {
+  id          Int     @id @default(autoincrement())
+  uuid        String  @unique @default(uuid()) @db.Char(36)
+  name        String  @unique @db.VarChar(100)
+  code        String  @unique @db.VarChar(20)
+  description String? @db.Text
+
+  headEmployeeId Int?
+  head           Employee? @relation("DepartmentHead", fields: [headEmployeeId], references: [id], onDelete: SetNull)
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById Int?
+  updatedById Int?
+  deletedAt   DateTime?
+  deletedById Int?
+
+  positions Position[]
+  employees Employee[] @relation("EmployeeDepartment")
+
+  @@index([headEmployeeId])
+}
+
+model Position {
+  id           Int     @id @default(autoincrement())
+  uuid         String  @unique @default(uuid()) @db.Char(36)
+  title        String  @db.VarChar(100)
+  description  String? @db.Text
+  departmentId Int
+
+  department Department @relation(fields: [departmentId], references: [id])
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById Int?
+  updatedById Int?
+  deletedAt   DateTime?
+  deletedById Int?
+
+  employees Employee[]
+
+  @@unique([departmentId, title])
+}
+
+model Employee {
+  id           Int     @id @default(autoincrement())
+  uuid         String  @unique @default(uuid()) @db.Char(36)
+  userId       Int     @unique
+  employeeCode String  @unique @db.VarChar(20)
+
+  firstName   String  @db.VarChar(80)
+  lastName    String  @db.VarChar(80)
+  firstNameKh String? @db.VarChar(80)
+  lastNameKh  String? @db.VarChar(80)
+  gender      Gender
+  dateOfBirth DateTime? @db.Date
+  phone       String?   @db.VarChar(30)
+  email       String?   @db.VarChar(150)
+  address     String?   @db.VarChar(255)
+  photoUrl    String?   @db.VarChar(255)
+
+  departmentId   Int?
+  positionId     Int?
+  workScheduleId Int
+  hireDate       DateTime       @db.Date
+  terminationDate DateTime?     @db.Date
+  status         EmployeeStatus @default(ACTIVE)
+
+  user         User         @relation(fields: [userId], references: [id])
+  department   Department?  @relation("EmployeeDepartment", fields: [departmentId], references: [id], onDelete: Restrict)
+  position     Position?    @relation(fields: [positionId], references: [id], onDelete: Restrict)
+  workSchedule WorkSchedule @relation(fields: [workScheduleId], references: [id])
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById Int?
+  updatedById Int?
+  deletedAt   DateTime?
+  deletedById Int?
+
+  headOfDepartments Department[]            @relation("DepartmentHead")
+  fingerprints      FingerprintCredential[]
+  attendances       Attendance[]
+  attendanceEvents  AttendanceEvent[]
+  leaveRequests     LeaveRequest[]
+  overtimes         Overtime[]
+  salaries          Salary[]
+  payrollDetails    PayrollDetail[]
+  bonuses           Bonus[]
+  allowances        Allowance[]
+  deductions        Deduction[]
+
+  @@index([departmentId])
+  @@index([positionId])
+  @@index([workScheduleId])
+  @@index([status])
+}
+
+// ---------------------------------------------------------------------
+// 2. SCHEDULING & RULES
+// ---------------------------------------------------------------------
+
+model WorkSchedule {
+  id                   Int     @id @default(autoincrement())
+  uuid                 String  @unique @default(uuid()) @db.Char(36)
+  name                 String  @unique @db.VarChar(100)
+  workingDays          Json    // e.g. [1,2,3,4,5,6]  (1 = Monday ... 7 = Sunday)
+  graceMinutes         Int     @default(0)
+  duplicateScanSeconds Int     @default(60) // duplicate-scan prevention interval
+  maxScansPerDay       Int     @default(4)
+  isDefault            Boolean @default(false)
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById Int?
+  updatedById Int?
+  deletedAt   DateTime?
+  deletedById Int?
+
+  sessions  WorkSession[]
+  employees Employee[]
+}
+
+model WorkSession {
+  id               Int         @id @default(autoincrement())
+  uuid             String      @unique @default(uuid()) @db.Char(36)
+  workScheduleId   Int
+  sessionType      SessionType
+  startTime        DateTime    @db.Time(0) // 07:00 / 13:00
+  endTime          DateTime    @db.Time(0) // 11:00 / 17:00
+  checkInOpensAt   DateTime    @db.Time(0)
+  checkInClosesAt  DateTime    @db.Time(0)
+  checkOutClosesAt DateTime    @db.Time(0)
+
+  workSchedule WorkSchedule @relation(fields: [workScheduleId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  createdById Int?
+  updatedById Int?
+
+  @@unique([workScheduleId, sessionType])
+}
+
+model Holiday {
+  id          Int      @id @default(autoincrement())
+  uuid        String   @unique @default(uuid()) @db.Char(36)
+  name        String   @db.VarChar(100)
+  date        DateTime @unique @db.Date
+  isRecurring Boolean  @default(false)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  createdById Int?
+  updatedById Int?
+}
+
+model CompanySetting {
+  id          Int     @id @default(autoincrement())
+  uuid        String  @unique @default(uuid()) @db.Char(36)
+  key         String  @unique @db.VarChar(100) // timezone, currency, late_policy ...
+  value       Json
+  category    String  @db.VarChar(50) // company | attendance | salary | overtime | leave
+  description String? @db.VarChar(255)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  createdById Int?
+  updatedById Int?
+
+  @@index([category])
+}
+
+// ---------------------------------------------------------------------
+// 3. FINGERPRINT & DEVICES
+// ---------------------------------------------------------------------
+
+model ScannerDevice {
+  id           Int           @id @default(autoincrement())
+  uuid         String        @unique @default(uuid()) @db.Char(36)
+  deviceCode   String        @unique @db.VarChar(50)
+  name         String        @db.VarChar(100)
+  vendor       String        @db.VarChar(80)
+  model        String        @db.VarChar(80)
+  serialNumber String        @unique @db.VarChar(100)
+  location     String?       @db.VarChar(100)
+  apiKeyHash   String        @db.VarChar(255) // device authentication
+  status       ScannerStatus @default(ACTIVE)
+  lastSeenAt   DateTime?
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById Int?
+  updatedById Int?
+  deletedAt   DateTime?
+  deletedById Int?
+
+  enrolledCredentials FingerprintCredential[]
+  attendanceEvents    AttendanceEvent[]
+}
+
+model FingerprintCredential {
+  id                Int              @id @default(autoincrement())
+  uuid              String           @unique @default(uuid()) @db.Char(36)
+  employeeId        Int
+  fingerIndex       Int              @db.TinyInt // 0-9
+  templateEncrypted Bytes?           @db.Blob // encrypted template, never raw images
+  vendorRef         String?          @db.VarChar(255) // scanner-side template ID
+  templateHash      String           @db.Char(64) // integrity check
+  qualityScore      Int?
+  enrolledDeviceId  Int
+  enrolledById      Int
+  status            CredentialStatus @default(ACTIVE)
+
+  employee       Employee      @relation(fields: [employeeId], references: [id])
+  enrolledDevice ScannerDevice @relation(fields: [enrolledDeviceId], references: [id])
+  enrolledBy     User          @relation("FingerprintEnrolledBy", fields: [enrolledById], references: [id])
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById Int?
+  updatedById Int?
+  revokedAt   DateTime?
+  revokedById Int?
+
+  attendanceEvents AttendanceEvent[]
+
+  // Application layer must ensure at least one of templateEncrypted / vendorRef is set.
+  @@unique([employeeId, fingerIndex])
+  @@unique([enrolledDeviceId, vendorRef])
+  @@index([enrolledDeviceId])
+  @@index([enrolledById])
+}
+
+
+model AttendanceEvent {
+  id                      Int          @id @default(autoincrement())
+  uuid                    String       @unique @default(uuid()) @db.Char(36)
+  employeeId              Int
+  attendanceId            Int?
+  scannerDeviceId         Int?
+  fingerprintCredentialId Int?
+  sessionType             SessionType?
+  eventType               EventType
+  result                  EventResult
+  rejectionReason         String?      @db.VarChar(100) // duplicate, outside window, invalid state ...
+  scannedAt               DateTime     // server timestamp (source of truth)
+  deviceTimestamp         DateTime?    // for comparison only
+  matchScore              Int?
+  ipAddress               String?      @db.VarChar(45)
+  appVersion              String?      @db.VarChar(30)
+  metadata                Json?
+
+  employee              Employee               @relation(fields: [employeeId], references: [id])
+  attendance            Attendance?            @relation(fields: [attendanceId], references: [id])
+  scannerDevice         ScannerDevice?         @relation(fields: [scannerDeviceId], references: [id])
+  fingerprintCredential FingerprintCredential? @relation(fields: [fingerprintCredentialId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@index([employeeId, scannedAt])
+  @@index([attendanceId])
+  @@index([scannerDeviceId])
+  @@index([fingerprintCredentialId])
+}
+
+// Daily calculated summary
+model Attendance {
+  id         Int      @id @default(autoincrement())
+  uuid       String   @unique @default(uuid()) @db.Char(36)
+  employeeId Int
+  date       DateTime @db.Date
+
+  morningIn    DateTime?
+  morningOut   DateTime?
+  afternoonIn  DateTime?
+  afternoonOut DateTime?
+
+  workedMinutes     Int @default(0)
+  lateMinutes       Int @default(0)
+  earlyLeaveMinutes Int @default(0)
+  overtimeMinutes   Int @default(0) // potential, before approval
+
+  flags         Json             // e.g. ["P","L","E"]
+  primaryStatus AttendanceStatus
+
+  isManuallyEdited Boolean @default(false)
+  editReason       String? @db.VarChar(255)
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  createdById Int?
+  updatedById Int?
+
+  events    AttendanceEvent[]
+  overtimes Overtime[]
+
+  @@unique([employeeId, date])
+  @@index([date])
+}
+
+
+model LeaveType {
+  id               Int     @id @default(autoincrement())
+  uuid             String  @unique @default(uuid()) @db.Char(36)
+  name             String  @unique @db.VarChar(80)
+  code             String  @unique @db.VarChar(20)
+  daysPerYear      Decimal @db.Decimal(5, 1)
+  isPaid           Boolean @default(true)
+  requiresDocument Boolean @default(false)
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById Int?
+  updatedById Int?
+  deletedAt   DateTime?
+  deletedById Int?
+
+  leaveRequests LeaveRequest[]
+}
+
+model LeaveRequest {
+  id          Int         @id @default(autoincrement())
+  uuid        String      @unique @default(uuid()) @db.Char(36)
+  employeeId  Int
+  leaveTypeId Int
+  startDate   DateTime    @db.Date
+  endDate     DateTime    @db.Date
+  totalDays   Decimal     @db.Decimal(5, 1)
+  reason      String      @db.Text
+  documentUrl String?     @db.VarChar(255)
+  status      LeaveStatus @default(PENDING)
+  reviewedById Int?
+  reviewedAt  DateTime?
+  reviewNote  String?     @db.VarChar(255)
+
+  employee  Employee  @relation(fields: [employeeId], references: [id])
+  leaveType LeaveType @relation(fields: [leaveTypeId], references: [id])
+  reviewedBy User?    @relation("LeaveReviewedBy", fields: [reviewedById], references: [id])
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  createdById Int?
+  updatedById Int?
+
+  @@index([employeeId, startDate])
+  @@index([leaveTypeId])
+  @@index([reviewedById])
+  @@index([status])
+}
+
+model Overtime {
+  id           Int             @id @default(autoincrement())
+  uuid         String          @unique @default(uuid()) @db.Char(36)
+  employeeId   Int
+  attendanceId Int?            // null for manual OT
+  date         DateTime        @db.Date
+  sessionType  OvertimeSession
+  minutes      Int
+  source       OvertimeSource
+  multiplier   Decimal         @default(1.5) @db.Decimal(4, 2) // 1.5, 2.0, custom
+  amount       Decimal?        @db.Decimal(12, 2) // set when approved
+  status       OvertimeStatus  @default(PENDING)
+  reason       String?         @db.VarChar(255) // required for manual add/remove
+  approvedById Int?
+  approvedAt   DateTime?
+  payrollId    Int?            // set once included in payroll
+
+  employee   Employee    @relation(fields: [employeeId], references: [id])
+  attendance Attendance? @relation(fields: [attendanceId], references: [id])
+  approvedBy User?       @relation("OvertimeApprovedBy", fields: [approvedById], references: [id])
+  payroll    Payroll?    @relation(fields: [payrollId], references: [id])
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  createdById Int?
+  updatedById Int?
+
+  // Prevents double counting of automatic OT for the same attendance + session.
+  // (MySQL allows multiple NULL attendanceId rows, so manual OT is unaffected.)
+  @@unique([attendanceId, sessionType])
+  @@index([employeeId, date])
+  @@index([approvedById])
+  @@index([payrollId])
+  @@index([status])
+}
+
+// ---------------------------------------------------------------------
+// 6. SALARY & PAYROLL
+// ---------------------------------------------------------------------
+
+// Employee pay configuration (versioned by effective date)
+model Salary {
+  id                  Int     @id @default(autoincrement())
+  uuid                String  @unique @default(uuid()) @db.Char(36)
+  employeeId          Int
+  basicSalary         Decimal @db.Decimal(12, 2)
+  workingDaysPerMonth Int     @default(26)
+  workingHoursPerDay  Decimal @default(8) @db.Decimal(4, 2)
+  dailyRate           Decimal @db.Decimal(12, 4) // basic / workingDays
+  hourlyRate          Decimal @db.Decimal(12, 4) // daily / workingHours
+
+  lateMode          DeductionMode @default(PER_MINUTE)
+  lateValue         Decimal       @default(0) @db.Decimal(12, 4)
+  earlyLeaveMode    DeductionMode @default(PER_MINUTE)
+  earlyLeaveValue   Decimal       @default(0) @db.Decimal(12, 4)
+  absenceMode       AbsenceMode   @default(PER_DAY)
+  absenceValue      Decimal       @default(0) @db.Decimal(12, 4)
+
+  defaultOvertimeMultiplier Decimal @default(1.5) @db.Decimal(4, 2)
+
+  effectiveFrom DateTime  @db.Date
+  effectiveTo   DateTime? @db.Date
+  isCurrent     Boolean   @default(true)
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  createdById Int?
+  updatedById Int?
+
+  @@index([employeeId, effectiveFrom])
+}
+
+// Monthly payroll run
+model Payroll {
+  id               Int           @id @default(autoincrement())
+  uuid             String        @unique @default(uuid()) @db.Char(36)
+  month            Int           @db.TinyInt
+  year             Int           @db.SmallInt
+  status           PayrollStatus @default(DRAFT)
+  totalGross       Decimal       @default(0) @db.Decimal(14, 2)
+  totalDeductions  Decimal       @default(0) @db.Decimal(14, 2)
+  totalNet         Decimal       @default(0) @db.Decimal(14, 2)
+  generatedById    Int
+  approvedById     Int?
+  approvedAt       DateTime?
+
+  generatedBy User  @relation("PayrollGeneratedBy", fields: [generatedById], references: [id])
+  approvedBy  User? @relation("PayrollApprovedBy", fields: [approvedById], references: [id])
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById Int?
+  updatedById Int?
+  deletedAt   DateTime?
+  deletedById Int?
+
+  details    PayrollDetail[]
+  overtimes  Overtime[]
+  bonuses    Bonus[]
+  deductions Deduction[]
+
+  @@unique([month, year])
+  @@index([generatedById])
+  @@index([approvedById])
+}
+
+// Per-employee payroll snapshot (history never changes)
+model PayrollDetail {
+  id         Int @id @default(autoincrement())
+  uuid       String @unique @default(uuid()) @db.Char(36)
+  payrollId  Int
+  employeeId Int
+
+  // Snapshot of salary config at calculation time
+  basicSalary Decimal @db.Decimal(12, 2)
+  dailyRate   Decimal @db.Decimal(12, 4)
+  hourlyRate  Decimal @db.Decimal(12, 4)
+
+  presentDays Decimal @db.Decimal(5, 1)
+  absentDays  Decimal @db.Decimal(5, 1)
+  leaveDays   Decimal @db.Decimal(5, 1)
+
+  lateMinutes       Int @default(0)
+  earlyLeaveMinutes Int @default(0)
+
+  approvedOvertimeHours Decimal @default(0) @db.Decimal(6, 2)
+  overtimePay           Decimal @default(0) @db.Decimal(12, 2)
+  totalBonus            Decimal @default(0) @db.Decimal(12, 2)
+  totalAllowance        Decimal @default(0) @db.Decimal(12, 2)
+
+  absenceDeduction    Decimal @default(0) @db.Decimal(12, 2)
+  lateDeduction       Decimal @default(0) @db.Decimal(12, 2)
+  earlyLeaveDeduction Decimal @default(0) @db.Decimal(12, 2)
+  otherDeduction      Decimal @default(0) @db.Decimal(12, 2)
+
+  netSalary      Decimal @db.Decimal(12, 2)
+  policySnapshot Json    // rules used for this calculation
+
+  payroll  Payroll  @relation(fields: [payrollId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  createdById Int?
+  updatedById Int?
+
+  @@unique([payrollId, employeeId])
+  @@index([employeeId])
+}
+
+model Bonus {
+  id         Int     @id @default(autoincrement())
+  uuid       String  @unique @default(uuid()) @db.Char(36)
+  employeeId Int
+  month      Int     @db.TinyInt
+  year       Int     @db.SmallInt
+  amount     Decimal @db.Decimal(12, 2)
+  reason     String  @db.VarChar(255)
+  payrollId  Int?
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+  payroll  Payroll? @relation(fields: [payrollId], references: [id])
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById Int?
+  updatedById Int?
+  deletedAt   DateTime?
+  deletedById Int?
+
+  @@index([employeeId, year, month])
+  @@index([payrollId])
+}
+
+model Allowance {
+  id            Int       @id @default(autoincrement())
+  uuid          String    @unique @default(uuid()) @db.Char(36)
+  employeeId    Int
+  name          String    @db.VarChar(100) // transport, meal, etc.
+  amount        Decimal   @db.Decimal(12, 2)
+  isRecurring   Boolean   @default(true)
+  effectiveFrom DateTime  @db.Date
+  effectiveTo   DateTime? @db.Date
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById Int?
+  updatedById Int?
+  deletedAt   DateTime?
+  deletedById Int?
+
+  @@index([employeeId, effectiveFrom])
+}
+
+// Manual / other deductions
+model Deduction {
+  id         Int           @id @default(autoincrement())
+  uuid       String        @unique @default(uuid()) @db.Char(36)
+  employeeId Int
+  type       DeductionType @default(OTHER)
+  name       String        @db.VarChar(100)
+  reason     String?       @db.VarChar(255)
+  amount     Decimal       @db.Decimal(12, 2)
+  month      Int           @db.TinyInt
+  year       Int           @db.SmallInt
+  payrollId  Int?
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+  payroll  Payroll? @relation(fields: [payrollId], references: [id])
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById Int?
+  updatedById Int?
+  deletedAt   DateTime?
+  deletedById Int?
+
+  @@index([employeeId, year, month])
+  @@index([payrollId])
+}
+
+// ---------------------------------------------------------------------
+// 7. SYSTEM
+// ---------------------------------------------------------------------
+
+model Notification {
+  id     Int              @id @default(autoincrement())
+  uuid   String           @unique @default(uuid()) @db.Char(36)
+  userId Int
+  title  String           @db.VarChar(150)
+  body   String           @db.Text
+  type   NotificationType @default(SYSTEM)
+  data   Json?            // deep-link payload
+  isRead Boolean          @default(false)
+  readAt DateTime?
+  sentAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, isRead])
+}
+
+// Append-only
+model AuditLog {
+  id          Int      @id @default(autoincrement())
+  uuid        String   @unique @default(uuid()) @db.Char(36)
+  actorUserId Int
+  action      String   @db.VarChar(50) // CREATE, UPDATE, DELETE, APPROVE ...
+  entityType  String   @db.VarChar(50) // Attendance, Payroll ...
+  entityId    Int
+  oldValues   Json?
+  newValues   Json?
+  reason      String?  @db.VarChar(255) // required for manual attendance edits
+  ipAddress   String?  @db.VarChar(45)
+  userAgent   String?  @db.VarChar(255)
+  createdAt   DateTime @default(now())
+
+  actor User @relation(fields: [actorUserId], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([actorUserId, createdAt])
+}
+
+

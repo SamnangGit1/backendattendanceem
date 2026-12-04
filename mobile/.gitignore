@@ -1,0 +1,10 @@
+﻿**/.dart_tool/
+**/build/
+.dart_tool/
+.dart-data/
+.pub-cache/
+.gradle/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+android/local.properties

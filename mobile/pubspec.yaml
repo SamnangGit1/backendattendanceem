@@ -1,0 +1,30 @@
+name: smart_attendance_mobile
+description: Employee attendance and payroll app.
+publish_to: 'none'
+version: 1.0.0+1
+environment:
+  sdk: '>=3.7.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  dio: ^5.11.1
+  flutter_riverpod: ^3.3.2
+  flutter_secure_storage: ^11.2.0
+  intl: ^0.20.3
+  mobile_scanner: ^7.5.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/vscanlogo.png
+
+flutter_launcher_icons:
+  android: launcher_icon
+  image_path: assets/images/vscanlogo.png
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_foreground: assets/images/vscanlogo.png

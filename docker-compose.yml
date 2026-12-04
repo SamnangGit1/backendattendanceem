@@ -1,0 +1,80 @@
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-smart_attendance}
+      MYSQL_USER: ${MYSQL_USER:-attendance}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    networks:
+      - attendance
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$${MYSQL_ROOT_PASSWORD}\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  api:
+    image: ${ATTENDANCE_IMAGE:-ghcr.io/samnanggit1/backendattendanceem}-backend:latest
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: mysql://${MYSQL_USER:-attendance}:${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}@db:3306/${MYSQL_DATABASE:-smart_attendance}
+      PORT: 3002
+      HOST: 0.0.0.0
+      NODE_ENV: production
+      APP_TIMEZONE: Asia/Phnom_Penh
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      JWT_EXPIRES_IN: 8h
+      BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-admin}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?Set BOOTSTRAP_ADMIN_PASSWORD in .env}
+      ALLOWED_ATTENDANCE_CIDRS: "${ALLOWED_ATTENDANCE_CIDRS:?Set ALLOWED_ATTENDANCE_CIDRS in .env},172.30.0.0/24"
+      TRUST_PROXY: "false"
+      CORS_ORIGIN: "http://localhost:3001,https://localhost:3001,http://127.0.0.1:3001,https://127.0.0.1:3001,http://${HOST_LAN_IP:-192.168.18.249}:3001,https://${HOST_LAN_IP:-192.168.18.249}:3001"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      attendance:
+        ipv4_address: 172.30.0.2
+    ports:
+      - "3002:3002"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
+
+  web:
+    image: ${ATTENDANCE_IMAGE:-ghcr.io/samnanggit1/backendattendanceem}-web:latest
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      INTERNAL_WEB_PORT: 3003
+      API_PROXY_TARGET: http://api:3002
+      EXTRA_CERT_IPS: ${HOST_LAN_IP:-192.168.18.249}
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      attendance:
+        ipv4_address: 172.30.0.3
+    ports:
+      - "3001:3001"
+    volumes:
+      - web-certs:/app/.certs
+
+volumes:
+  mysql-data:
+  web-certs:
+
+networks:
+  attendance:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24

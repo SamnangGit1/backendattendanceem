@@ -1,0 +1,9 @@
+node_modules/
+.next/
+.certs/
+out/
+coverage/
+.env
+.env.*
+!.env.example
+!.env.local.example

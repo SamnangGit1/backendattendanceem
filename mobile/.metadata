@@ -1,0 +1,11 @@
+﻿version: 1
+migration:
+  platforms:
+    - platform: root
+      create_revision: ff37bef6034
+      base_revision: ff37bef6034
+    - platform: android
+      create_revision: ff37bef6034
+      base_revision: ff37bef6034
+unmanaged_files:
+  - 'lib/**'
