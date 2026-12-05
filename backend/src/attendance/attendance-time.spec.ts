@@ -11,8 +11,8 @@ const overnightSession = {
   checkOutClosesAt: time('23:59'),
 };
 
-test('overnight shift accepts check-in before midnight and after the configured opening', () => {
-  assert.equal(isWithinSessionWindow(overnightSession, 23 * 60 + 11, 0, false), true);
+test('overnight shift respects the configured check-in opening', () => {
+  assert.equal(isWithinSessionWindow(overnightSession, 23 * 60 + 11, 0, false), false);
   assert.equal(isWithinSessionWindow(overnightSession, 60, 1, false), true);
   assert.equal(isWithinSessionWindow(overnightSession, 5 * 60 + 1, 1, false), false);
 });
@@ -34,7 +34,24 @@ test('same-day session windows retain their existing behavior', () => {
 
   assert.equal(isWithinSessionWindow(daySession, 7 * 60, 0, false), true);
   assert.equal(isWithinSessionWindow(daySession, 11 * 60 + 1, 0, false), false);
+  assert.equal(isWithinSessionWindow(daySession, 11 * 60 + 1, 0, true), true);
   assert.equal(isWithinSessionWindow(daySession, 12 * 60 + 59, 0, true), true);
+});
+
+test('08:00 shift treats a 07:59 check-in as on time and marks 08:01 late', () => {
+  const morningSession = {
+    startTime: time('08:00'),
+    endTime: time('11:00'),
+    checkInOpensAt: time('07:00'),
+    checkInClosesAt: time('11:00'),
+    checkOutClosesAt: time('12:59'),
+  };
+  const anchorDate = new Date('2025-01-06T00:00:00Z');
+
+  assert.equal(isWithinSessionWindow(morningSession, 7 * 60 + 59, 0, false), true);
+  assert.equal(lateMinutesForSession(morningSession, new Date('2025-01-06T00:59:00Z'), anchorDate, 'Asia/Phnom_Penh', 0), 0);
+  assert.equal(lateMinutesForSession(morningSession, new Date('2025-01-06T01:00:00Z'), anchorDate, 'Asia/Phnom_Penh', 0), 0);
+  assert.equal(lateMinutesForSession(morningSession, new Date('2025-01-06T01:01:00Z'), anchorDate, 'Asia/Phnom_Penh', 0), 1);
 });
 
 test('a check-in before the scheduled start is not counted as late', () => {
@@ -61,11 +78,14 @@ test('a continuous shift can use its one session for check-in and end-of-day che
     endTime: time('17:00'),
     checkInOpensAt: time('07:00'),
     checkInClosesAt: time('12:00'),
-    checkOutClosesAt: time('23:59'),
+    checkOutClosesAt: time('18:59'),
   };
 
   assert.equal(isWithinSessionWindow(continuousSession, 8 * 60, 0, false), true);
   assert.equal(isWithinSessionWindow(continuousSession, 17 * 60, 0, true), true);
+  assert.equal(isWithinSessionWindow(continuousSession, 17 * 60 + 1, 0, true), true);
+  assert.equal(isWithinSessionWindow(continuousSession, 18 * 60 + 59, 0, true), true);
+  assert.equal(isWithinSessionWindow(continuousSession, 19 * 60, 0, true), false);
 });
 
 test('session minutes keep after-midnight scans on the previous shift date', () => {

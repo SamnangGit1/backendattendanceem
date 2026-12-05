@@ -4,7 +4,7 @@ export class CreateEmployeeDto {
   @IsString() @MinLength(3) username: string;
   @IsString() @MinLength(8) password: string;
   @IsOptional() @IsEmail() loginEmail?: string;
-  @IsString() employeeCode: string;
+  @IsOptional() @IsString() employeeCode?: string;
   @IsString() firstName: string;
   @IsString() lastName: string;
   @IsEnum(Gender) gender: Gender;

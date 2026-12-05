@@ -13,7 +13,7 @@ This setup runs MySQL, the NestJS API, and the Next.js website with Docker Deskt
 
    For a private package, create a GitHub classic personal access token with `read:packages`, then set it in the current PowerShell session before running the command.
 3. Copy `.env.example` to `.env`. Set unique alphanumeric database passwords, a random `JWT_SECRET` with at least 32 characters, a bootstrap admin password with at least 12 characters, the company's actual staff Wi-Fi/LAN CIDR(s) in `ALLOWED_ATTENDANCE_CIDRS`, and the PC's current LAN IPv4 address in `HOST_LAN_IP`. Never commit `.env`. The Compose file adds its private service subnet to the attendance allowlist for web-proxied check-ins.
-4. If the mobile app should call another API URL, set the repository Actions variable `MOBILE_API_BASE_URL` to that URL (for example `https://attendance.example.com/api`). Otherwise, the APK uses the existing LAN default `http://192.168.18.249:3002/api`.
+4. If the mobile app should call another API URL, set the repository Actions variable `MOBILE_API_BASE_URL` to that URL (for example `https://attendance.example.com/api`). Otherwise, the APK uses the LAN default `http://129web:3002/api`; make sure `129web` resolves on staff devices.
 5. In PowerShell, from the repository folder, install the scheduled tasks:
 
    ```powershell

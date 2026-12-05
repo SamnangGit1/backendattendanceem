@@ -11,12 +11,21 @@ export class EmployeesService {
   async list(search?: string, departmentId?: number) {
     return this.prisma.employee.findMany({ where: { deletedAt: null, ...(departmentId ? { departmentId } : {}), ...(search ? { OR: [{ firstName: { contains: search } }, { lastName: { contains: search } }, { employeeCode: { contains: search } }] } : {}) }, include: employeeInclude, orderBy: { employeeCode: 'asc' } });
   }
+  async nextEmployeeCode() {
+    const rows = await this.prisma.employee.findMany({ select: { employeeCode: true } });
+    const used = new Set(rows.map(row => row.employeeCode.toUpperCase()));
+    let next = Math.max(0, ...rows.map(row => /^EMP-(\d+)$/i.exec(row.employeeCode)?.[1] ? Number(/^EMP-(\d+)$/i.exec(row.employeeCode)![1]) : 0)) + 1;
+    let code = `EMP-${String(next).padStart(3, '0')}`;
+    while (used.has(code)) { next += 1; code = `EMP-${String(next).padStart(3, '0')}`; }
+    return { employeeCode: code };
+  }
   async get(uuid: string) {
     const row = await this.prisma.employee.findFirst({ where: { uuid, deletedAt: null }, include: employeeInclude });
     if (!row) throw new NotFoundException('Employee not found'); return row;
   }
   async create(dto: CreateEmployeeDto, actorId: number) {
-    const existing = await this.prisma.employee.findFirst({ where: { OR: [{ employeeCode: dto.employeeCode }, { user: { username: dto.username } }] } });
+    const employeeCode = dto.employeeCode?.trim() || (await this.nextEmployeeCode()).employeeCode;
+    const existing = await this.prisma.employee.findFirst({ where: { OR: [{ employeeCode }, { user: { username: dto.username } }] } });
     if (existing) throw new ConflictException('Employee code or username already exists');
     const hasDepartment = typeof dto.departmentId === 'number';
     const hasPosition = typeof dto.positionId === 'number';
@@ -31,7 +40,7 @@ export class EmployeesService {
     }
     return this.prisma.$transaction(async tx => {
       const user = await tx.user.create({ data: { username: dto.username, email: dto.loginEmail, passwordHash: await bcrypt.hash(dto.password, 12), role: Role.EMPLOYEE, createdById: actorId } });
-      const employee = await tx.employee.create({ data: { userId: user.id, employeeCode: dto.employeeCode, firstName: dto.firstName, lastName: dto.lastName, gender: dto.gender, ...(hasDepartment ? { departmentId: dto.departmentId } : {}), ...(hasPosition ? { positionId: dto.positionId } : {}), workScheduleId: dto.workScheduleId, hireDate: new Date(dto.hireDate), email: dto.email, phone: dto.phone, address: dto.address, createdById: actorId }, include: employeeInclude });
+      const employee = await tx.employee.create({ data: { userId: user.id, employeeCode, firstName: dto.firstName, lastName: dto.lastName, gender: dto.gender, ...(hasDepartment ? { departmentId: dto.departmentId } : {}), ...(hasPosition ? { positionId: dto.positionId } : {}), workScheduleId: dto.workScheduleId, hireDate: new Date(dto.hireDate), email: dto.email, phone: dto.phone, address: dto.address, createdById: actorId }, include: employeeInclude });
       if (dto.basicSalary !== undefined) {
         if (dto.basicSalary < 0) throw new ConflictException('Salary cannot be negative');
         const basic = dto.basicSalary;

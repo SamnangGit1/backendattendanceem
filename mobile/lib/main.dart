@@ -829,7 +829,7 @@ Widget _smallTime(String label, dynamic start, dynamic end) => Column(
     Text(label, style: const TextStyle(fontSize: 10, color: Colors.blueGrey)),
     const SizedBox(height: 4),
     Text(
-      '${_time(start)}  Ã¢â‚¬â€œ  ${_time(end)}',
+      '${_time(start)}   -   ${_time(end)}',
       style: const TextStyle(
         fontSize: 12,
         fontWeight: FontWeight.w600,
@@ -964,7 +964,7 @@ class SalaryScreen extends ConsumerWidget {
                         ),
                       ),
                       subtitle: Text(
-                        'Net salary Â· ${_status(pay['status'])}',
+                        'Net salary  |  ${_status(pay['status'])}',
                         style: const TextStyle(fontSize: 11),
                       ),
                       trailing: Text(
@@ -1073,7 +1073,7 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
                           return DropdownMenuItem<int>(
                             value: numValue(item['id']),
                             child: Text(
-                              '${item['name']} Ã‚Â· ${item['isPaid'] == true ? 'Paid' : 'Unpaid'}',
+                              '${item['name']}  |  ${item['isPaid'] == true ? 'Paid' : 'Unpaid'}',
                             ),
                           );
                         }).toList(),
@@ -1164,7 +1164,7 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
                                       color: blue,
                                     ),
                                     title: Text(
-                                      '${_date(r['startDate'])} Ã¢â‚¬â€œ ${_date(r['endDate'])}',
+                                      '${_date(r['startDate'])}  -  ${_date(r['endDate'])}',
                                       style: const TextStyle(
                                         fontWeight: FontWeight.w700,
                                       ),
@@ -1691,9 +1691,9 @@ String _time(dynamic value) {
 }
 
 String _date(dynamic value) {
-  if (value == null) return 'Ã¢â‚¬â€';
+  if (value == null) return '--';
   final parsed = DateTime.tryParse('$value');
-  return parsed == null ? 'Ã¢â‚¬â€' : DateFormat('MMM d, y').format(parsed);
+  return parsed == null ? '--' : DateFormat('MMM d, y').format(parsed);
 }
 
 String _money(dynamic value) {

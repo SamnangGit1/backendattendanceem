@@ -1,9 +1,10 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import { EventResult, EventType, OvertimeSession, Prisma } from '@prisma/client';
+import { EventResult, EventType, Prisma } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { ScanDto } from './dto/attendance.dto';
 import { isWithinSessionWindow, lateMinutesForSession, sessionMinuteAt } from './attendance-time';
+import { holidayForDate, isScheduledWorkday } from './attendance-calendar';
 
 function localParts(date: Date) {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: process.env.APP_TIMEZONE ?? 'Asia/Phnom_Penh', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(date);
@@ -22,8 +23,6 @@ const localDayStartInstant = (d: Date) => {
   result = target - offset(result);
   return new Date(result);
 };
-const dayOfWeek = (d: Date) => { const weekday = d.getUTCDay(); return weekday === 0 ? 7 : weekday; };
-
 function ipv4Number(value: string): number | null {
   const parts = value.replace(/^::ffff:/i, '').split('.');
   if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part) || Number(part) > 255)) return null;
@@ -87,13 +86,23 @@ export class AttendanceService {
     const today = dayStart(now);
     const yesterday = addCalendarDays(today, -1);
     const anchorDates = [yesterday, today];
-    const scheduledDays = await this.prisma.attendance.findMany({
-      where: { employeeId: employee.id, date: { in: anchorDates } },
-      select: { date: true, primaryStatus: true },
-    });
+    const [scheduledDays, holidayDates, dayOverrides] = await Promise.all([
+      this.prisma.attendance.findMany({
+        where: { employeeId: employee.id, date: { in: anchorDates } },
+        select: { date: true, primaryStatus: true },
+      }),
+      this.prisma.holiday.findMany({ where: { OR: [{ date: { in: anchorDates } }, { isRecurring: true }] } }),
+      this.prisma.attendanceDayOverride.findMany({ where: { date: { in: anchorDates } } }),
+    ]);
     const holidays = new Set(scheduledDays.filter(row => row.primaryStatus === 'HOLIDAY').map(row => row.date.toISOString().slice(0, 10)));
+    const overrides = new Map(dayOverrides.map(row => [row.date.toISOString().slice(0, 10), row.type]));
     const workingDays = schedule.workingDays as number[];
-    const hasScheduledAnchor = anchorDates.some(date => workingDays.includes(dayOfWeek(date)) && !holidays.has(date.toISOString().slice(0, 10)));
+    const isScheduledDate = (date: Date) => {
+      const key = date.toISOString().slice(0, 10);
+      const isHoliday = holidays.has(key) || !!holidayForDate(key, holidayDates);
+      return isScheduledWorkday(key, workingDays, isHoliday, overrides.get(key));
+    };
+    const hasScheduledAnchor = anchorDates.some(isScheduledDate);
     if (!hasScheduledAnchor) throw new BadRequestException('No attendance is scheduled for today');
     const timeZone = process.env.APP_TIMEZONE ?? 'Asia/Phnom_Penh';
     const currentParts = localParts(now);
@@ -111,7 +120,7 @@ export class AttendanceService {
       const candidates = anchorDates.flatMap(anchorDate => {
         const anchorKey = anchorDate.toISOString().slice(0, 10);
         const dayOffset = (today.getTime() - anchorDate.getTime()) / 86400000;
-        if (!workingDays.includes(dayOfWeek(anchorDate)) || holidays.has(anchorKey)) return [];
+        if (!isScheduledDate(anchorDate)) return [];
 
         return schedule.sessions.flatMap(session => {
           const overnight = mins(session.endTime) < mins(session.startTime);
@@ -147,7 +156,7 @@ export class AttendanceService {
         ?? await tx.attendance.create({ data: { employeeId: employee.id, date: candidate.anchorDate, flags: [], primaryStatus: 'INCOMPLETE' } });
       const updated = await tx.attendance.update({ where: { id: existingAttendance.id }, data: fields });
       const all = { ...updated, ...fields } as any;
-      let workedMinutes = 0; let lateMinutes = 0; let earlyLeaveMinutes = 0; let overtimeMinutes = 0;
+      let workedMinutes = 0; let lateMinutes = 0; let earlyLeaveMinutes = 0;
       for (const session of schedule.sessions) {
         const name = session.sessionType.toLowerCase();
         const checkIn: Date | null = all[`${name}In`]; const checkOut: Date | null = all[`${name}Out`];
@@ -160,12 +169,10 @@ export class AttendanceService {
           const end = endOfDay < start ? endOfDay + 1440 : endOfDay;
           const co = sessionMinuteAt(checkOut, candidate.anchorDate, timeZone);
           earlyLeaveMinutes += Math.max(0, end - co);
-          overtimeMinutes += Math.max(0, co - end);
-          const ot = Math.max(0, co - end);
-          if (ot > 0) await tx.overtime.upsert({ where: { attendanceId_sessionType: { attendanceId: existingAttendance.id, sessionType: session.sessionType } }, create: { employeeId: employee.id, attendanceId: existingAttendance.id, date: candidate.anchorDate, sessionType: session.sessionType as OvertimeSession, minutes: ot, source: 'AUTO', status: 'PENDING' }, update: { minutes: ot, status: 'PENDING' } });
         }
       }
-      const flags = ['PRESENT']; if (lateMinutes) flags.push('LATE'); if (earlyLeaveMinutes) flags.push('EARLY_CHECKOUT'); if (overtimeMinutes) flags.push('OVERTIME'); if (!all.morningOut && all.morningIn || !all.afternoonOut && all.afternoonIn) flags.push('INCOMPLETE');
+      const overtimeMinutes = 0;
+      const flags = ['PRESENT']; if (lateMinutes) flags.push('LATE'); if (earlyLeaveMinutes) flags.push('EARLY_CHECKOUT'); if (!all.morningOut && all.morningIn || !all.afternoonOut && all.afternoonIn) flags.push('INCOMPLETE');
       const primaryStatus = lateMinutes ? 'LATE' : earlyLeaveMinutes ? 'EARLY_CHECKOUT' : flags.includes('INCOMPLETE') ? 'INCOMPLETE' : 'PRESENT';
       const summary = await tx.attendance.update({ where: { id: existingAttendance.id }, data: { workedMinutes, lateMinutes, earlyLeaveMinutes, overtimeMinutes, flags, primaryStatus } });
       await tx.attendanceEvent.update({ where: { id: event.id }, data: { attendanceId: summary.id } });
@@ -180,12 +187,33 @@ export class AttendanceService {
   }
   async correct(uuid: string, body: any, actorId: number) {
     if (!body.reason?.trim()) throw new BadRequestException('A correction reason is required');
-    const row = await this.prisma.attendance.findUnique({ where: { uuid } }); if (!row) throw new NotFoundException('Attendance not found');
+    const row = await this.prisma.attendance.findUnique({ where: { uuid }, include: { employee: { include: { workSchedule: { include: { sessions: true } } } } } }); if (!row) throw new NotFoundException('Attendance not found');
     const old = { morningIn: row.morningIn, morningOut: row.morningOut, afternoonIn: row.afternoonIn, afternoonOut: row.afternoonOut };
     const data: any = { isManuallyEdited: true, editReason: body.reason, updatedById: actorId };
     for (const key of Object.keys(old)) if (body[key] !== undefined) data[key] = body[key] ? new Date(body[key]) : null;
+    const punches = { ...old, ...Object.fromEntries(Object.entries(data).filter(([key]) => key in old)) } as Record<keyof typeof old, Date | null>;
+    let workedMinutes = 0; let lateMinutes = 0; let earlyLeaveMinutes = 0;
+    const sessions = row.employee.workSchedule?.sessions ?? [];
+    for (const session of sessions) {
+      const name = session.sessionType.toLowerCase() as 'morning' | 'afternoon';
+      const checkIn = punches[`${name}In`]; const checkOut = punches[`${name}Out`];
+      if (checkIn) lateMinutes += lateMinutesForSession(session, checkIn, row.date, process.env.APP_TIMEZONE ?? 'Asia/Phnom_Penh', row.employee.workSchedule?.graceMinutes ?? 0);
+      if (checkIn && checkOut) {
+        workedMinutes += Math.max(0, Math.floor((checkOut.getTime() - checkIn.getTime()) / 60000));
+        const start = mins(session.startTime); const endOfDay = mins(session.endTime);
+        const end = endOfDay < start ? endOfDay + 1440 : endOfDay;
+        earlyLeaveMinutes += Math.max(0, end - sessionMinuteAt(checkOut, row.date, process.env.APP_TIMEZONE ?? 'Asia/Phnom_Penh'));
+      }
+    }
+    const incomplete = sessions.some(session => {
+      const name = session.sessionType.toLowerCase();
+      return !!punches[`${name}In` as keyof typeof punches] !== !!punches[`${name}Out` as keyof typeof punches];
+    });
+    const flags = ['PRESENT']; if (lateMinutes) flags.push('LATE'); if (earlyLeaveMinutes) flags.push('EARLY_CHECKOUT'); if (incomplete) flags.push('INCOMPLETE');
+    const primaryStatus = lateMinutes ? 'LATE' : earlyLeaveMinutes ? 'EARLY_CHECKOUT' : incomplete ? 'INCOMPLETE' : 'PRESENT';
     const result = await this.prisma.$transaction(async tx => {
       const updated = await tx.attendance.update({ where: { id: row.id }, data });
+      await tx.attendance.update({ where: { id: row.id }, data: { workedMinutes, lateMinutes, earlyLeaveMinutes, flags, primaryStatus } });
       await tx.auditLog.create({ data: { actorUserId: actorId, action: 'MANUAL_CORRECTION', entityType: 'Attendance', entityId: row.id, reason: body.reason, oldValues: old, newValues: data } }); return updated;
     }); return result;
   }

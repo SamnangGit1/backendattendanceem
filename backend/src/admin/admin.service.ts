@@ -1,6 +1,7 @@
 ﻿import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import * as bcrypt from 'bcryptjs';
+import { UpsertAttendanceDayOverrideDto } from './admin.dto';
 import { PrismaService } from '../prisma/prisma.service';
 @Injectable()
 export class AdminService {
@@ -20,16 +21,23 @@ export class AdminService {
    if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) throw new BadRequestException(`${field} must be a valid 24-hour time (HH:mm)`);
    return new Date(`1970-01-01T${value}:00Z`);
   };
+  const defaultCheckOutCutoff = (endTime: string) => {
+   const [hours, minutes] = endTime.split(':').map(Number);
+   const cutoffMinutes = hours * 60 + minutes + 119;
+   if (cutoffMinutes >= 1440) return '23:59';
+   return `${String(Math.floor(cutoffMinutes / 60)).padStart(2, '0')}:${String(cutoffMinutes % 60).padStart(2, '0')}`;
+  };
   const sessions = body.sessions.map((session: any) => {
    if (!session || !['MORNING', 'AFTERNOON'].includes(session.sessionType) || types.has(session.sessionType)) throw new BadRequestException('Use one MORNING and/or one AFTERNOON session');
    types.add(session.sessionType);
+   const endTime = toTime(session.endTime, 'endTime');
    return {
     sessionType: session.sessionType,
     startTime: toTime(session.startTime, 'startTime'),
-    endTime: toTime(session.endTime, 'endTime'),
+    endTime,
     checkInOpensAt: toTime(session.checkInOpensAt ?? session.startTime, 'checkInOpensAt'),
     checkInClosesAt: toTime(session.checkInClosesAt ?? session.endTime, 'checkInClosesAt'),
-    checkOutClosesAt: toTime(session.checkOutClosesAt ?? (session.sessionType === 'MORNING' ? '12:59' : '23:59'), 'checkOutClosesAt'),
+    checkOutClosesAt: toTime(session.checkOutClosesAt ?? defaultCheckOutCutoff(session.endTime), 'checkOutClosesAt'),
     createdById: actorId,
    };
   });
@@ -54,6 +62,42 @@ export class AdminService {
  }
  async holidays() { return this.prisma.holiday.findMany({ orderBy: { date: 'asc' } }); }
  async createHoliday(body: any, actorId: number) { return this.prisma.holiday.create({ data: { name: body.name, date: new Date(body.date), isRecurring: !!body.isRecurring, createdById: actorId } }); }
+ async setAttendanceDayOverride(date: string, dto: UpsertAttendanceDayOverrideDto, actorId: number) {
+  const dateValue = this.parseAttendanceDate(date);
+  return this.prisma.$transaction(async tx => {
+   const previous = await tx.attendanceDayOverride.findUnique({ where: { date: dateValue } });
+   const override = await tx.attendanceDayOverride.upsert({
+    where: { date: dateValue },
+    create: { date: dateValue, type: dto.type, note: dto.note?.trim() || null, createdById: actorId },
+    update: { type: dto.type, note: dto.note?.trim() || null, updatedById: actorId },
+   });
+   await tx.auditLog.create({ data: {
+    actorUserId: actorId,
+    action: previous ? 'UPDATE' : 'CREATE',
+    entityType: 'AttendanceDayOverride',
+    entityId: override.id,
+    oldValues: previous ? { date, type: previous.type, note: previous.note } : undefined,
+    newValues: { date, type: override.type, note: override.note },
+   } });
+   return override;
+  });
+ }
+ async removeAttendanceDayOverride(date: string, actorId: number) {
+  const dateValue = this.parseAttendanceDate(date);
+  return this.prisma.$transaction(async tx => {
+   const existing = await tx.attendanceDayOverride.findUnique({ where: { date: dateValue } });
+   if (!existing) throw new NotFoundException('Attendance day override not found');
+   await tx.attendanceDayOverride.delete({ where: { id: existing.id } });
+   await tx.auditLog.create({ data: { actorUserId: actorId, action: 'DELETE', entityType: 'AttendanceDayOverride', entityId: existing.id, oldValues: { date, type: existing.type, note: existing.note } } });
+   return { date, removed: true };
+  });
+ }
+ private parseAttendanceDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new BadRequestException('Date must be YYYY-MM-DD');
+  const date = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) throw new BadRequestException('Date must be a valid calendar date');
+  return date;
+ }
  leaveTypes() { return this.prisma.leaveType.findMany({ where: { deletedAt: null } }); }
  createLeaveType(body: any, actorId: number) { return this.prisma.leaveType.create({ data: { name: body.name, code: body.code, daysPerYear: body.daysPerYear, isPaid: body.isPaid ?? true, requiresDocument: !!body.requiresDocument, createdById: actorId } }); }
  async registerScanner(body: any, actorId: number) {

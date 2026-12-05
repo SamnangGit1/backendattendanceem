@@ -1,11 +1,11 @@
-﻿import { Body, Controller, Get, Param, Post, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
 import { AuthUser, CurrentUser, Roles } from '../common/auth/auth-user';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
 import { RolesGuard } from '../common/auth/roles.guard';
 import { AdminService } from './admin.service';
-import { AmountAdjustmentDto, EnrollFingerprintDto, UpsertSalaryDto } from './admin.dto';
+import { AmountAdjustmentDto, EnrollFingerprintDto, UpsertAttendanceDayOverrideDto, UpsertSalaryDto } from './admin.dto';
 @ApiTags('administration') @ApiBearerAuth() @UseGuards(JwtAuthGuard, RolesGuard) @Roles(Role.SUPER_ADMIN, Role.HR_ADMIN) @Controller('admin')
 export class AdminController {
  constructor(private service: AdminService) {}
@@ -19,6 +19,8 @@ export class AdminController {
  @Put('schedules/:id') @Roles(Role.SUPER_ADMIN) updateSchedule(@Param('id') id: string, @Body() body: any, @CurrentUser() user: AuthUser) { return this.service.updateSchedule(Number(id), body, user.sub); }
  @Get('holidays') holidays() { return this.service.holidays(); }
  @Post('holidays') holiday(@Body() body: any, @CurrentUser() user: AuthUser) { return this.service.createHoliday(body, user.sub); }
+ @Put('attendance-day-overrides/:date') attendanceDayOverride(@Param('date') date: string, @Body() body: UpsertAttendanceDayOverrideDto, @CurrentUser() user: AuthUser) { return this.service.setAttendanceDayOverride(date, body, user.sub); }
+ @Delete('attendance-day-overrides/:date') removeAttendanceDayOverride(@Param('date') date: string, @CurrentUser() user: AuthUser) { return this.service.removeAttendanceDayOverride(date, user.sub); }
  @Get('leave-types') leaveTypes() { return this.service.leaveTypes(); }
  @Post('leave-types') leaveType(@Body() body: any, @CurrentUser() user: AuthUser) { return this.service.createLeaveType(body, user.sub); }
  @Post('scanners') @Roles(Role.SUPER_ADMIN) scanner(@Body() body: any, @CurrentUser() user: AuthUser) { return this.service.registerScanner(body, user.sub); }

@@ -10,6 +10,7 @@ import { EmployeesService } from './employees.service';
 export class EmployeesController {
   constructor(private service: EmployeesService) {}
   @Get() @Roles(Role.SUPER_ADMIN, Role.HR_ADMIN) list(@Query('search') search?: string, @Query('departmentId') department?: string) { return this.service.list(search, department ? Number(department) : undefined); }
+  @Get('next-code') @Roles(Role.SUPER_ADMIN, Role.HR_ADMIN) nextCode() { return this.service.nextEmployeeCode(); }
   @Get(':uuid') @Roles(Role.SUPER_ADMIN, Role.HR_ADMIN) get(@Param('uuid') uuid: string) { return this.service.get(uuid); }
   @Post() @Roles(Role.SUPER_ADMIN, Role.HR_ADMIN) create(@Body() dto: CreateEmployeeDto, @CurrentUser() user: AuthUser) { return this.service.create(dto, user.sub); }
   @Patch(':uuid') @Roles(Role.SUPER_ADMIN, Role.HR_ADMIN) update(@Param('uuid') uuid: string, @Body() body: Record<string, unknown>, @CurrentUser() user: AuthUser) { return this.service.update(uuid, body, user.sub); }

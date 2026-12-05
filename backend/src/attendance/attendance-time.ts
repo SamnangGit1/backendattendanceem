@@ -26,8 +26,7 @@ export function isWithinSessionWindow(
   const alignedCheckInOpensAt = overnight && checkInOpensAt < start ? checkInOpensAt + 1440 : checkInOpensAt;
   const alignedCheckInClosesAt = overnight && checkInClosesAt < start ? checkInClosesAt + 1440 : checkInClosesAt;
   const alignedCheckOutClosesAt = overnight && checkOutClosesAt < alignedEnd ? checkOutClosesAt + 1440 : checkOutClosesAt;
-  const earliestCheckIn = Math.min(alignedCheckInOpensAt, start - 30);
-  const opensAt = hasCheckedIn ? Number.NEGATIVE_INFINITY : earliestCheckIn;
+  const opensAt = hasCheckedIn ? Number.NEGATIVE_INFINITY : alignedCheckInOpensAt;
   const closesAt = hasCheckedIn ? alignedCheckOutClosesAt : alignedCheckInClosesAt;
 
   return time >= opensAt && time <= closesAt;

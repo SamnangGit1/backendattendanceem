@@ -60,12 +60,15 @@ jobs:
       - name: Install Flutter dependencies
         working-directory: mobile
         run: flutter pub get
+      - name: Generate Android launcher icon
+        working-directory: mobile
+        run: dart run flutter_launcher_icons
       - name: Build debug APK
         working-directory: mobile
         env:
           MOBILE_API_BASE_URL: ${{ vars.MOBILE_API_BASE_URL }}
         run: |
-          API_BASE_URL="${MOBILE_API_BASE_URL:-http://192.168.18.249:3002/api}"
+          API_BASE_URL="${MOBILE_API_BASE_URL:-http://129web:3002/api}"
           flutter build apk --debug --dart-define="API_BASE_URL=$API_BASE_URL"
       - uses: actions/upload-artifact@v4
         with:

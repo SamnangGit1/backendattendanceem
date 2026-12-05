@@ -33,7 +33,7 @@ services:
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?Set BOOTSTRAP_ADMIN_PASSWORD in .env}
       ALLOWED_ATTENDANCE_CIDRS: "${ALLOWED_ATTENDANCE_CIDRS:?Set ALLOWED_ATTENDANCE_CIDRS in .env},172.30.0.0/24"
       TRUST_PROXY: "false"
-      CORS_ORIGIN: "http://localhost:3001,https://localhost:3001,http://127.0.0.1:3001,https://127.0.0.1:3001,http://${HOST_LAN_IP:-192.168.18.249}:3001,https://${HOST_LAN_IP:-192.168.18.249}:3001"
+      CORS_ORIGIN: "http://localhost:3001,https://localhost:3001,http://127.0.0.1:3001,https://127.0.0.1:3001,http://${HOST_LAN_NAME:-129web}:3001,https://${HOST_LAN_NAME:-129web}:3001"
     depends_on:
       db:
         condition: service_healthy

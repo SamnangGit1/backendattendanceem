@@ -10,7 +10,7 @@ const apiTarget = (process.env.API_PROXY_TARGET || 'http://127.0.0.1:3002').repl
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  allowedDevOrigins: Array.from(new Set(['localhost', '127.0.0.1', '192.168.18.249', ...lanIps])),
+  allowedDevOrigins: Array.from(new Set(['localhost', '127.0.0.1', '129web', ...lanIps])),
   async rewrites() {
     return [
       {

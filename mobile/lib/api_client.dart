@@ -7,7 +7,7 @@ class ApiClient {
         BaseOptions(
           baseUrl: const String.fromEnvironment(
             'API_BASE_URL',
-            defaultValue: 'http://192.168.18.249:3002/api',
+            defaultValue: 'http://129web:3002/api',
           ),
           connectTimeout: const Duration(seconds: 12),
           receiveTimeout: const Duration(seconds: 18),

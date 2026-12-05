@@ -6,7 +6,7 @@ generator client {
 
 datasource db {
   provider = "mysql"
-  url      = env("DATABASE_URL")
+ 
 }
 
 
@@ -83,6 +83,11 @@ enum LeaveStatus {
   APPROVED
   REJECTED
   CANCELLED
+}
+
+enum AttendanceDayOverrideType {
+  WORKING
+  OFF
 }
 
 enum OvertimeStatus {
@@ -317,6 +322,18 @@ model Holiday {
 
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  createdById Int?
+  updatedById Int?
+}
+
+model AttendanceDayOverride {
+  id          Int                       @id @default(autoincrement())
+  uuid        String                    @unique @default(uuid()) @db.Char(36)
+  date        DateTime                  @unique @db.Date
+  type        AttendanceDayOverrideType
+  note        String?                   @db.VarChar(255)
+  createdAt   DateTime                  @default(now())
+  updatedAt   DateTime                  @updatedAt
   createdById Int?
   updatedById Int?
 }
